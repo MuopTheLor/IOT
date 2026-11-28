@@ -1,0 +1,6 @@
+{
+  "name": "Mô Phỏng 3D An Ninh Đa Vùng IoT (Three.js & MQTT)",
+  "description": "Môi trường mô phỏng không gian 3D tương tác với nhân vật di chuyển, cảm biến PIR Zone 1 và Zone 2, camera ESP32-CAM và kết nối MQTT WebSocket tới Node-RED.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

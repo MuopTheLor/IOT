@@ -1,0 +1,396 @@
+[
+    {
+        "id": "623a47b11826033a",
+        "type": "tab",
+        "label": "IOT",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "2ef8633861f8c6dc",
+        "type": "mqtt in",
+        "z": "623a47b11826033a",
+        "name": "Nhan Sensor Zone 1/2",
+        "topic": "home/security/secure/sensor/+",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "mqtt_broker_n22",
+        "inputs": 0,
+        "x": 240,
+        "y": 220,
+        "wires": [
+            [
+                "802d6fcfc1c0ed0a"
+            ]
+        ]
+    },
+    {
+        "id": "802d6fcfc1c0ed0a",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Xac thuc HMAC + Chong Replay Sensor",
+        "func": "const KEY = 'N22_IoT_Secure_Key_2026_ChangeMe!';\nconst p = msg.payload || {};\n\nfunction reject(why) {\n    return [null, { topic: 'security/reject', payload: { alert: 'SECURITY_WARNING', source: 'sensor', reason: why, raw: p, time: new Date().toISOString() } }];\n}\n\nif (!p.device || p.zone === undefined || !p.type || !p.status || !p.seq || !p.ts || !p.sig) return reject('Thieu truong');\nif (p.status !== 'triggered') return reject('Status khong hop le');\nif (Number(p.zone) !== 1 && Number(p.zone) !== 2) return reject('Zone khong hop le');\n\nconst canonical = `${p.device}|${p.zone}|${p.type}|${p.status}|${p.seq}|${p.ts}`;\nconst expected = crypto.createHmac('sha256', KEY).update(canonical).digest('hex');\ntry {\n    const a = Buffer.from(expected, 'hex');\n    const b = Buffer.from(String(p.sig), 'hex');\n    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return reject('Sai chu ky HMAC');\n} catch (e) {\n    return reject('Chu ky HMAC sai dinh dang');\n}\n\nconst now = Math.floor(Date.now() / 1000);\nconst ts = Number(p.ts);\nconst seq = Number(p.seq);\nif (now - ts > 180 || ts - now > 60) return reject('Replay / timestamp het han');\n\nconst seqKey = 'sensorSeq_' + p.device;\nconst tsKey = 'sensorTs_' + p.device;\nconst lastSeq = flow.get(seqKey) || 0;\nconst lastTs = flow.get(tsKey) || 0;\n\nif (ts <= lastTs + 5 && seq <= lastSeq) return reject('Replay / sequence cu');\nflow.set(seqKey, seq);\nflow.set(tsKey, Math.max(lastTs, ts));\nreturn [msg, null];",
+        "outputs": 2,
+        "libs": [
+            {
+                "var": "crypto",
+                "module": "crypto"
+            }
+        ],
+        "x": 520,
+        "y": 220,
+        "wires": [
+            [
+                "b907765b7c76c2a6"
+            ],
+            [
+                "565ec55d3cbf3f1d"
+            ]
+        ]
+    },
+    {
+        "id": "b907765b7c76c2a6",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Kiem tra ARM + Sensor",
+        "func": "const st = global.get('system_state') || 'disarm';\nif (st === 'arm' && msg.payload && msg.payload.status === 'triggered') {\n    return [msg, null];\n}\nreturn [null, { payload: { ignored: true, reason: 'System ' + st, original: msg.payload } }];",
+        "outputs": 2,
+        "libs": [],
+        "x": 800,
+        "y": 220,
+        "wires": [
+            [
+                "9e3e51a228ab871c"
+            ],
+            [
+                "7b3195b519e84daa"
+            ]
+        ]
+    },
+    {
+        "id": "9e3e51a228ab871c",
+        "type": "delay",
+        "z": "623a47b11826033a",
+        "name": "Chong Spam 3s",
+        "pauseType": "rate",
+        "timeout": "",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "10",
+        "rateUnits": "second",
+        "randomFirst": "",
+        "randomLast": "",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1020,
+        "y": 200,
+        "wires": [
+            [
+                "b475ce0ac9ca70e3"
+            ]
+        ]
+    },
+    {
+        "id": "b475ce0ac9ca70e3",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Ky HMAC Lenh Alarm",
+        "func": "const KEY = 'N22_IoT_Secure_Key_2026_ChangeMe!';\nconst command = 'trigger_alarm_with_snapshot';\nconst zone = Number(msg.payload.zone) || 0;\nconst duration = 5;\nlet seq = (global.get('cmdSeq') || 0) + 1;\nglobal.set('cmdSeq', seq);\nconst ts = Math.floor(Date.now() / 1000);\nconst sig = crypto.createHmac('sha256', KEY).update(`${command}|${zone}|${duration}|${seq}|${ts}`).digest('hex');\nmsg.topic = 'home/security/secure/command';\nmsg.payload = { command, zone, duration, seq, ts, sig };\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "crypto",
+                "module": "crypto"
+            }
+        ],
+        "x": 1240,
+        "y": 200,
+        "wires": [
+            [
+                "5f7a55e85647bde9",
+                "887a21357a96f6a1",
+                "e6be8ab11db3eb8d"
+            ]
+        ]
+    },
+    {
+        "id": "5f7a55e85647bde9",
+        "type": "mqtt out",
+        "z": "623a47b11826033a",
+        "name": "Gui Lenh Xuong ESP32",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "broker": "mqtt_broker_n22",
+        "x": 1510,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "10ee3cb45d8d3ff4",
+        "type": "mqtt in",
+        "z": "623a47b11826033a",
+        "name": "Nhan ARM/DISARM tu Web",
+        "topic": "home/security/secure/control",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "mqtt_broker_n22",
+        "inputs": 0,
+        "x": 240,
+        "y": 360,
+        "wires": [
+            [
+                "ebee7852f9e47ec1"
+            ]
+        ]
+    },
+    {
+        "id": "ebee7852f9e47ec1",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Xac thuc Web Control",
+        "func": "const WEB_TOKEN = 'IoT_Secure_Key_2026_XYZ';\nconst p = msg.payload || {};\nfunction bad(why) {\n    return [null, { payload: { alert: 'SECURITY_WARNING', source: 'web-control', reason: why, time: new Date().toISOString() } }];\n}\nif (!p.command || !p.timestamp || !p.token) return bad('Thieu command/timestamp/token');\nconst now = Math.floor(Date.now() / 1000);\nconst delta = now - Number(p.timestamp);\nif (delta > 180 || delta < -60) return bad('Replay / timestamp het han');\nif (String(p.token) !== WEB_TOKEN) return bad('Sai Web token');\nconst c = String(p.command).toLowerCase();\nif (c !== 'arm' && c !== 'disarm') return bad('Command khong hop le');\nmsg.command = c;\nreturn [msg, null];",
+        "outputs": 2,
+        "libs": [],
+        "x": 500,
+        "y": 360,
+        "wires": [
+            [
+                "ab4564f63cfc11ed"
+            ],
+            [
+                "565ec55d3cbf3f1d"
+            ]
+        ]
+    },
+    {
+        "id": "ab4564f63cfc11ed",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Luu State + Ky Lenh ARM/DISARM",
+        "func": "const KEY = 'N22_IoT_Secure_Key_2026_ChangeMe!';\nconst command = msg.command;\nglobal.set('system_state', command);\nlet seq = (global.get('cmdSeq') || 0) + 1;\nglobal.set('cmdSeq', seq);\nconst ts = Math.floor(Date.now() / 1000);\nconst sig = crypto.createHmac('sha256', KEY).update(`${command}|0|0|${seq}|${ts}`).digest('hex');\nmsg.topic = 'home/security/secure/command';\nmsg.payload = { command, zone: 0, duration: 0, seq, ts, sig };\nreturn msg;",
+        "outputs": 1,
+        "libs": [
+            {
+                "var": "crypto",
+                "module": "crypto"
+            }
+        ],
+        "x": 820,
+        "y": 340,
+        "wires": [
+            [
+                "5f7a55e85647bde9",
+                "f3e427b5be05a6c3"
+            ]
+        ]
+    },
+    {
+        "id": "811e48fbd5508d5a",
+        "type": "mqtt in",
+        "z": "623a47b11826033a",
+        "name": "Dong bo tu Wokwi Event",
+        "topic": "home/security/event",
+        "qos": "1",
+        "datatype": "auto",
+        "broker": "mqtt_broker_n22",
+        "nl": false,
+        "rap": false,
+        "inputs": 0,
+        "x": 240,
+        "y": 480,
+        "wires": [
+            [
+                "7df69db52f3660ef"
+            ]
+        ]
+    },
+    {
+        "id": "8d15f1c503fc53d3",
+        "type": "mqtt in",
+        "z": "623a47b11826033a",
+        "name": "Dong bo tu Wokwi Truc Tiep",
+        "topic": "home/security/secure/command",
+        "qos": "1",
+        "datatype": "auto",
+        "broker": "mqtt_broker_n22",
+        "nl": false,
+        "rap": false,
+        "inputs": 0,
+        "x": 250,
+        "y": 540,
+        "wires": [
+            [
+                "7df69db52f3660ef"
+            ]
+        ]
+    },
+    {
+        "id": "7df69db52f3660ef",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Cap nhat system_state dong bo",
+        "func": "let p = msg.payload;\nif (typeof p === 'string') {\n    try { p = JSON.parse(p); } catch (e) { return null; }\n}\nconst evt = String((p && (p.event || p.command)) || '').toLowerCase();\nif (evt === 'armed' || evt === 'arm') global.set('system_state', 'arm');\nelse if (evt === 'disarmed' || evt === 'disarm') global.set('system_state', 'disarm');\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 590,
+        "y": 500,
+        "wires": [
+            [
+                "f3e427b5be05a6c3"
+            ]
+        ]
+    },
+    {
+        "id": "887a21357a96f6a1",
+        "type": "debug",
+        "z": "623a47b11826033a",
+        "name": "Log Alarm Command",
+        "active": true,
+        "tosidebar": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 1520,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "7b3195b519e84daa",
+        "type": "debug",
+        "z": "623a47b11826033a",
+        "name": "Bo qua Disarmed",
+        "active": true,
+        "tosidebar": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 1030,
+        "y": 270,
+        "wires": []
+    },
+    {
+        "id": "565ec55d3cbf3f1d",
+        "type": "debug",
+        "z": "623a47b11826033a",
+        "name": "SECURITY WARNING",
+        "active": true,
+        "tosidebar": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 790,
+        "y": 290,
+        "wires": []
+    },
+    {
+        "id": "f3e427b5be05a6c3",
+        "type": "debug",
+        "z": "623a47b11826033a",
+        "name": "Control / Sync OK",
+        "active": true,
+        "tosidebar": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 1060,
+        "y": 420,
+        "wires": []
+    },
+    {
+        "id": "e6be8ab11db3eb8d",
+        "type": "function",
+        "z": "623a47b11826033a",
+        "name": "Gui Canh Bao Telegram",
+        "func": "const TOKEN = \"8833672623:AAF2lhLj07Y2zz7jAXXBm9zqOxraHS75_M0\";\nconst CHAT_ID = \"8674094056\";\nconst PHOTO_ID = \"https://i.pinimg.com/736x/f3/7d/b3/f37db3e64c9bae300ae6886cc7a78081.jpg\";\n\nconst p = msg.payload || {};\nconst zoneName =\n    Number(p.zone) === 1 ? \"Zone 1 (Phòng khách)\" :\n    Number(p.zone) === 2 ? \"Zone 2 (Cửa chính)\" :\n    `Zone ${p.zone || \"?\"}`;\n\nconst timeStr = new Date().toLocaleString(\"vi-VN\", {\n    timeZone: \"Asia/Ho_Chi_Minh\"\n});\n\nconst caption =\n    `CẢNH BÁO XÂM NHẬP!\\n` +\n    `Khu vực: ${zoneName}\\n` +\n    `Cảm biến: ${p.type || \"PIR\"}\\n` +\n    `Thiết bị: ${p.device || \"ESP32/Web3D\"}\\n` +\n    `Thời gian: ${timeStr}`;\n\nmsg.method = \"POST\";\nmsg.url = `https://api.telegram.org/bot${TOKEN}/sendPhoto`;\nmsg.headers = { \"Content-Type\": \"application/json\" };\n\nmsg.payload = JSON.stringify({\n    chat_id: CHAT_ID,\n    photo: PHOTO_ID,\n    caption: caption\n});\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1530,
+        "y": 200,
+        "wires": [
+            [
+                "8163796ffabc560a"
+            ]
+        ]
+    },
+    {
+        "id": "8163796ffabc560a",
+        "type": "http request",
+        "z": "623a47b11826033a",
+        "name": "",
+        "method": "use",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1750,
+        "y": 200,
+        "wires": [
+            [
+                "e83e52b190b9b098"
+            ]
+        ]
+    },
+    {
+        "id": "e83e52b190b9b098",
+        "type": "debug",
+        "z": "623a47b11826033a",
+        "name": "Log Telegram",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1960,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "mqtt_broker_n22",
+        "type": "mqtt-broker",
+        "name": "HiveMQ Public Demo",
+        "broker": "broker.hivemq.com",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "30",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    }
+]
